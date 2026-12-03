@@ -6,10 +6,10 @@
 Project Name       : alfgb (ALF Dashboard & Citizen Schemes Portal)
 Local Path         : c:\xampp\htdocs\alfgb
 Repository         : https://github.com/ibrar06hussain/alf_dashboard.git
-Total Prompts Logged: 203
+Total Prompts Logged: 205
 First Prompt Date  : 2026-09-29T17:20:33+05:00 (UTC: 2026-09-29T12:20:33Z)
-Latest Prompt Date : 2026-12-03T16:31:31+05:00 (UTC: 2026-12-03T11:31:31Z)
-File Last Updated  : 2026-12-03 16:31:31 (PKT)
+Latest Prompt Date : 2026-12-03T17:12:57+05:00 (UTC: 2026-12-03T12:12:57Z)
+File Last Updated  : 2026-12-03 17:12:57 (PKT)
 
 NOTE FOR FUTURE PROMPTS:
 This file records every prompt sent by the user in this project.
@@ -2024,7 +2024,8 @@ Date & Time (Local) : 2026-11-18T13:36:45+05:00
 Date & Time (UTC)   : 2026-11-18T08:36:45Z
 Session ID          : 2e63d49e-8944-4fa3-9432-67c110c18985
 --------------------------------------------------------------------------------
-Allow admin to choose mobile network and network code which can be barred from sending automated sms
+Allow admin to choose mobile network and network code which can be barred from sending automated sms
+
 
 e.g 03554232566 in this no the first 4 digit are the code of cellular network
 
@@ -2042,7 +2043,8 @@ Date & Time (Local) : 2026-11-18T15:06:19+05:00
 Date & Time (UTC)   : 2026-11-18T10:06:19Z
 Session ID          : 2e63d49e-8944-4fa3-9432-67c110c18985
 --------------------------------------------------------------------------------
-admin/users
+admin/users
+
 
 in this page give filter users option based on role, user etc
 
@@ -2060,9 +2062,11 @@ Date & Time (Local) : 2026-11-20T02:51:27+05:00
 Date & Time (UTC)   : 2026-11-19T21:51:27Z
 Session ID          : 2e63d49e-8944-4fa3-9432-67c110c18985
 --------------------------------------------------------------------------------
-Please provide a detailed description of how your app uses the permission or feature requested, how it adds value for a person using your app, and why it's necessary for app functionality
+Please provide a detailed description of how your app uses the permission or feature requested, how it adds value for a person using your app, and why it's necessary for app functionality
 
-
+
+
+
 
 write response for meta
 
@@ -2072,7 +2076,8 @@ Date & Time (Local) : 2026-11-20T03:16:16+05:00
 Date & Time (UTC)   : 2026-11-19T22:16:16Z
 Session ID          : 2e63d49e-8944-4fa3-9432-67c110c18985
 --------------------------------------------------------------------------------
-Who is the person or entity that will be responsible for all Platform Data Meta shares with you?
+Who is the person or entity that will be responsible for all Platform Data Meta shares with you?
+
 
 Please provide the name of the legal entity that will control the data (i.e., determine the purposes and means of processing the data) made available to you by Meta through the requested permissions and/or features. This could be a natural or legal person, a public authority, an agency or other entity. In some regions this is called a data controller.
 
@@ -2082,13 +2087,17 @@ Date & Time (Local) : 2026-11-20T03:25:36+05:00
 Date & Time (UTC)   : 2026-11-19T22:25:36Z
 Session ID          : 2e63d49e-8944-4fa3-9432-67c110c18985
 --------------------------------------------------------------------------------
-Provide instructions for accessing the app so we may complete our review.
+Provide instructions for accessing the app so we may complete our review.
 
-Explain how to navigate to the app, and provide instructions for testing.
 
-
+Explain how to navigate to the app, and provide instructions for testing.
 
-In your response, please include confirmation of any use of Meta APIs or integrations pertaining to Facebook Login. If you are no longer using Facebook Login please tell us why and share general instructions for testing. We may reach out to you for more information.
+
+
+
+
+In your response, please include confirmation of any use of Meta APIs or integrations pertaining to Facebook Login. If you are no longer using Facebook Login please tell us why and share general instructions for testing. We may reach out to you for more information.
+
 
 Meta APIs refer to endpoints such as email, public profile, user permissions (user_friends, user_gender, user_birthday etc.). For some apps, this is called advanced access.
 
@@ -2122,7 +2131,8 @@ Date & Time (Local) : 2026-11-24T00:52:16+05:00
 Date & Time (UTC)   : 2026-11-23T19:52:16Z
 Session ID          : 2e63d49e-8944-4fa3-9432-67c110c18985
 --------------------------------------------------------------------------------
-The callback URL or verify token couldn't be validated. Please verify the provided information or try again later.
+The callback URL or verify token couldn't be validated. Please verify the provided information or try again later.
+
 
 (#N/A:WBxP--340290758-842265461)
 
@@ -2306,6 +2316,22 @@ Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
 --------------------------------------------------------------------------------
 when an ad or dd changes applicant details or the no of bags in alf wheat scheme , reconcile the data with gb pay tables e.g bills, and make sure the amount is updated correctly as per rate and no of bags also generate a new challan with updated details
 of approved applicants only,
+
+--------------------------------------------------------------------------------
+PROMPT #204
+Date & Time (Local) : 2026-12-03T17:09:59+05:00
+Date & Time (UTC)   : 2026-12-03T12:09:59Z
+Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
+--------------------------------------------------------------------------------
+write a query to check the amount of a psid in bills table and the bill calculated from its no of bags * amount %50
+
+--------------------------------------------------------------------------------
+PROMPT #205
+Date & Time (Local) : 2026-12-03T17:12:57+05:00
+Date & Time (UTC)   : 2026-12-03T12:12:57Z
+Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
+--------------------------------------------------------------------------------
+if a bill is in correct from pending bills and doesnot match bags * rate * 50% update its record in bills table to correct figure 
 
 ================================================================================
                          END OF CURRENT PROMPTS LOG                             

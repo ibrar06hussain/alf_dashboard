@@ -284,4 +284,23 @@ class WheatApplicationEditGbpayReconciliationTest extends TestCase
         $this->assertNull($app->challan_file_path);
         $this->assertDatabaseCount('bills', 0);
     }
+
+    public function test_reconcile_pending_wheat_bills_command_updates_mismatched_pending_bills_only(): void
+    {
+        $app = $this->createApprovedWheatApplication(5);
+        $bill = $app->bills()->where('status', 'pending')->firstOrFail();
+
+        // Simulate a stale/incorrect pending bill amount (e.g. 9000 instead of 15000 = 5 * 6000 * 50%)
+        $bill->update(['bill_amount' => 9000]);
+        $app->update(['challan_amount' => 9000]);
+
+        $this->artisan('gbpay:reconcile-pending-wheat-bills')
+            ->assertExitCode(0);
+
+        $bill->refresh();
+        $app->refresh();
+
+        $this->assertSame(15000, $bill->bill_amount);
+        $this->assertSame(15000, (int) $app->challan_amount);
+    }
 }
