@@ -1354,6 +1354,7 @@ class ApplicationReviewController extends Controller
         $submittedFields = (array) $request->input('fields', []);
         $formFieldsById = $application->form?->fields->keyBy('id') ?? collect();
         $existingValuesByFieldId = $application->fieldValues->keyBy('form_field_id');
+        $dynamicBagsChangedValue = null;
 
         foreach ($submittedFields as $fieldId => $subVal) {
             $formField = $formFieldsById->get($fieldId);
@@ -1366,6 +1367,17 @@ class ApplicationReviewController extends Controller
                 if ($isPaidOrDisbursedLocked && $formField?->field_type === 'checkbox_with_text') {
                     return back()->with('error', 'Cannot modify selected tree/scheme items after challan payment has been verified or stock has been disbursed.')->withInput();
                 }
+                if (
+                    $formField
+                    && in_array($formField->field_key, ['bags_required', 'seed_bags', 'seed_bags_required', 'wheat_seed_bags'], true)
+                    && is_numeric(trim($newVal))
+                    && (float) trim($newVal) > 0
+                ) {
+                    if ($isPaidOrDisbursedLocked) {
+                        return back()->with('error', 'Cannot modify bag quantity after challan payment has been verified or stock has been disbursed.')->withInput();
+                    }
+                    $dynamicBagsChangedValue = (float) trim($newVal);
+                }
                 $oldValues["form_field.{$fieldId}"] = ['label' => $fieldLabel, 'value' => $oldVal];
                 $newValues["form_field.{$fieldId}"] = ['label' => $fieldLabel, 'value' => $newVal];
                 $changedFields[] = "form_field.{$fieldId}";
@@ -1376,7 +1388,9 @@ class ApplicationReviewController extends Controller
             return back()->with('info', 'No modifications were detected. All values remain unchanged.');
         }
 
-        DB::transaction(function () use ($application, $applicant, $request, $submittedFields, $submittedApprovedItems, $approvedItemsTotal, $oldValues, $newValues, $changedFields, $user, $canEditChallanFee, $isPaidOrDisbursedLocked) {
+        $reconciliationResult = ['reconciled' => false];
+
+        DB::transaction(function () use ($application, $applicant, $request, $submittedFields, $submittedApprovedItems, $approvedItemsTotal, $dynamicBagsChangedValue, $oldValues, $newValues, $changedFields, $user, $canEditChallanFee, $isPaidOrDisbursedLocked, &$reconciliationResult) {
             $lockedApp = Application::where('id', $application->id)->with(['items', 'bills', 'scheme.challanTemplate', 'district', 'applicant'])->lockForUpdate()->firstOrFail();
 
             // 1. Update Applicant
@@ -1419,16 +1433,24 @@ class ApplicationReviewController extends Controller
 
             $resolvedApprovedQty = $approvedItemsTotal !== null
                 ? $approvedItemsTotal
-                : ($request->filled('approved_quantity') ? (float) $request->input('approved_quantity') : $lockedApp->approved_quantity);
+                : (isset($newValues['application.approved_quantity'])
+                    ? (float) $request->input('approved_quantity')
+                    : ($dynamicBagsChangedValue !== null
+                        ? $dynamicBagsChangedValue
+                        : ($request->filled('approved_quantity') ? (float) $request->input('approved_quantity') : $lockedApp->approved_quantity)));
+
+            $resolvedAllocatedQty = $approvedItemsTotal !== null
+                ? (int) round($approvedItemsTotal)
+                : ((isset($newValues['application.approved_quantity']) || $dynamicBagsChangedValue !== null) && ! isset($newValues['application.allocated_quantity'])
+                    ? (int) round((float) ($resolvedApprovedQty ?? 0))
+                    : ($request->filled('allocated_quantity') ? (int) $request->input('allocated_quantity') : $lockedApp->allocated_quantity));
 
             $appUpdates = [
                 'district_id' => $newDistrictId,
                 'division_id' => $divisionId ?: $lockedApp->division_id,
                 'demanded_quantity' => $request->filled('demanded_quantity') ? (float) $request->input('demanded_quantity') : $lockedApp->demanded_quantity,
                 'approved_quantity' => $resolvedApprovedQty,
-                'allocated_quantity' => $approvedItemsTotal !== null
-                    ? (int) round($approvedItemsTotal)
-                    : ($request->filled('allocated_quantity') ? (int) $request->input('allocated_quantity') : $lockedApp->allocated_quantity),
+                'allocated_quantity' => $resolvedAllocatedQty,
                 'distributed_quantity' => $request->filled('distributed_quantity') ? (int) $request->input('distributed_quantity') : $lockedApp->distributed_quantity,
                 'verification_note' => $request->input('verification_note'),
                 'lock_version' => ($lockedApp->lock_version ?? 1) + 1,
@@ -1444,55 +1466,7 @@ class ApplicationReviewController extends Controller
 
             $lockedApp->update($appUpdates);
 
-            // Sync pending Bill/PSID or convert to Rs. 0 eligible_beneficiary on unpaid challan_issued edits
-            $qtyOrFeeModified = $hasItemQtyChanges
-                || isset($newValues['application.approved_quantity'])
-                || ($canEditChallanFee && isset($newValues['application.challan_amount']));
-
-            if (
-                ! $isPaidOrDisbursedLocked
-                && $qtyOrFeeModified
-                && in_array($lockedApp->current_stage, [Application::STAGE_CHALLAN_ISSUED, Application::STAGE_APPROVED, 'directorate_approved'], true)
-            ) {
-                $lockedApp->load(['items', 'scheme.challanTemplate', 'district', 'applicant', 'bills']);
-                $breakdown = $lockedApp->getChallanBreakdown();
-                $effectivePayable = ($canEditChallanFee && isset($newValues['application.challan_amount']))
-                    ? (int) ceil((float) $request->input('challan_amount'))
-                    : (int) ceil((float) ($breakdown['final_bill'] ?? 0));
-
-                if ($lockedApp->scheme?->requires_challan && $effectivePayable > 0) {
-                    $lockedApp->challan_amount = $effectivePayable;
-                    if (! $lockedApp->challan_no) {
-                        $lockedApp->challan_no = 'CHL-' . date('Y') . '-' . str_pad((string) $lockedApp->id, 6, '0', STR_PAD_LEFT);
-                    }
-                    $lockedApp->saveQuietly();
-                    app(\App\Services\GbpayService::class)->createOrUpdateBillForApplication($lockedApp, (float) $effectivePayable, false);
-                } else {
-                    $lockedApp->bills()->where('status', 'pending')->update(['status' => 'cancelled']);
-                    $fromStage = $lockedApp->current_stage ?: $lockedApp->status;
-                    $lockedApp->update([
-                        'current_stage' => Application::STAGE_ELIGIBLE_BENEFICIARY,
-                        'status' => 'directorate_approved',
-                        'challan_no' => null,
-                        'challan_amount' => null,
-                        'challan_due_date' => null,
-                        'challan_issued_at' => null,
-                        'psid' => null,
-                        'stage_updated_at' => now(),
-                        'lock_version' => ($lockedApp->lock_version ?? 1) + 1,
-                    ]);
-
-                    ApplicationStatusLog::create([
-                        'application_id' => $lockedApp->id,
-                        'from_status' => $fromStage,
-                        'to_status' => Application::STAGE_ELIGIBLE_BENEFICIARY,
-                        'user_id' => $user->id,
-                        'note' => 'Net payable dropped to Rs. 0 after approved item/fee update; pending PSID cancelled and application promoted to Eligible Beneficiary.',
-                    ]);
-                }
-            }
-
-            // 4. Update Dynamic Form Field Values
+            // 4. Update Dynamic Form Field Values (before bill/challan reconciliation so breakdown sees fresh fields)
             foreach ($submittedFields as $fieldId => $val) {
                 $stringVal = is_array($val) ? json_encode($val) : (string) ($val ?? '');
                 \App\Models\ApplicationFieldValue::updateOrCreate(
@@ -1504,6 +1478,34 @@ class ApplicationReviewController extends Controller
                         'value' => $stringVal,
                     ]
                 );
+            }
+
+            // Reconcile GBPay bills, update challan amount as per rate & bags, and generate a new challan
+            // for APPROVED (unpaid) applicants whenever applicant details, district, due date, or bag quantities change.
+            $applicantDetailsChanged = collect($changedFields)->contains(
+                fn (string $key) => str_starts_with($key, 'applicant.')
+                    || in_array($key, ['application.district_id', 'application.challan_due_date'], true)
+            );
+            $qtyOrFeeModified = $hasItemQtyChanges
+                || $dynamicBagsChangedValue !== null
+                || isset($newValues['application.approved_quantity'])
+                || isset($newValues['application.allocated_quantity'])
+                || ($canEditChallanFee && isset($newValues['application.challan_amount']));
+
+            if (! $isPaidOrDisbursedLocked && ($applicantDetailsChanged || $qtyOrFeeModified)) {
+                // Only honor explicit challan_amount override if Director manually changed challan_amount WITHOUT changing bags/district/items
+                $recalculateFromRates = $hasItemQtyChanges
+                    || $dynamicBagsChangedValue !== null
+                    || isset($newValues['application.approved_quantity'])
+                    || isset($newValues['application.allocated_quantity'])
+                    || isset($newValues['application.district_id']);
+
+                $explicitAmount = (! $recalculateFromRates && $canEditChallanFee && isset($newValues['application.challan_amount']))
+                    ? (int) ceil((float) $request->input('challan_amount'))
+                    : null;
+
+                $reconciliationResult = app(\App\Services\GbpayService::class)
+                    ->reconcileApprovedApplicationOnEdit($lockedApp, $explicitAmount, $user->id);
             }
 
             // 5. Record Detailed Audit Log in application_edit_audit_logs
@@ -1542,8 +1544,17 @@ class ApplicationReviewController extends Controller
             ]);
         });
 
+        $message = 'Application data modified successfully and audit log recorded (' . count($changedFields) . ' field(s) updated).';
+        if (! empty($reconciliationResult['reconciled'])) {
+            if (! empty($reconciliationResult['psid'])) {
+                $message .= " GBPay bill reconciled & new Challan #{$reconciliationResult['challan_no']} generated (PSID: {$reconciliationResult['psid']}, Amount: Rs. " . number_format((int) $reconciliationResult['amount']) . ").";
+            } else {
+                $message .= ' GBPay pending bill cancelled (Rs. 0 payable).';
+            }
+        }
+
         return redirect()
             ->route('admin.applications.show', $application)
-            ->with('success', 'Application data modified successfully and audit log recorded (' . count($changedFields) . ' field(s) updated).');
+            ->with('success', $message);
     }
 }

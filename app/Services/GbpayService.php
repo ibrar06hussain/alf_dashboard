@@ -142,13 +142,13 @@ class GbpayService
                 'head' => $headCode,
             ];
 
-            if (! $forceNew) {
+            if (!$forceNew) {
                 $pendingBill = $lockedApp->bills()->where('status', 'pending')->orderByDesc('bill_id')->lockForUpdate()->first();
                 if ($pendingBill) {
                     $mergedChallanData = array_merge($challanData, array_filter([
                         'voucher_serial_no' => $pendingBill->voucher_serial,
                         'unique_voucher_id' => $pendingBill->formattedVoucherId(),
-                    ], fn ($v) => $v !== null));
+                    ], fn($v) => $v !== null));
 
                     $pendingBill->update([
                         'bill_amount' => $billAmount,
@@ -161,7 +161,7 @@ class GbpayService
                         $lockedApp->psid = $pendingBill->psid;
                         $appDirty = true;
                     }
-                    if (! $lockedApp->isChallanPaid() && ($amount !== null || ! $lockedApp->challan_amount) && (int) ceil((float) ($lockedApp->challan_amount ?? 0)) !== $billAmount) {
+                    if (!$lockedApp->isChallanPaid() && ($amount !== null || !$lockedApp->challan_amount) && (int) ceil((float) ($lockedApp->challan_amount ?? 0)) !== $billAmount) {
                         $lockedApp->challan_amount = $billAmount;
                         $appDirty = true;
                     }
@@ -178,7 +178,7 @@ class GbpayService
                 ]);
             }
 
-            if (! $lockedApp->challan_no) {
+            if (!$lockedApp->challan_no) {
                 $lockedApp->challan_no = 'CHL-' . now()->format('Y') . '-' . str_pad((string) $lockedApp->id, 6, '0', STR_PAD_LEFT);
             }
 
@@ -211,13 +211,13 @@ class GbpayService
             }
 
             $lockedApp->psid = $psid;
-            if (! $lockedApp->challan_amount) {
+            if (!$lockedApp->challan_amount) {
                 $lockedApp->challan_amount = $billAmount;
             }
-            if (! $lockedApp->challan_issued_at) {
+            if (!$lockedApp->challan_issued_at) {
                 $lockedApp->challan_issued_at = now();
             }
-            if (! $lockedApp->challan_due_date) {
+            if (!$lockedApp->challan_due_date) {
                 $lockedApp->challan_due_date = $dueDate;
             }
             $lockedApp->saveQuietly();
@@ -440,7 +440,7 @@ class GbpayService
             }
 
             $rawWebhookAmount = $webhookData['amount'] ?? $webhookData['transaction_amount'] ?? null;
-            if (! is_numeric($rawWebhookAmount) || (float) $rawWebhookAmount <= 0) {
+            if (!is_numeric($rawWebhookAmount) || (float) $rawWebhookAmount <= 0) {
                 throw new GbpayPaymentException('Transaction amount mismatch', '01', 400);
             }
 
@@ -627,7 +627,7 @@ class GbpayService
     {
         $schemeIds = Scheme::query()
             ->where('challan_template_id', $template->id)
-            ->when($template->is_default, fn ($q) => $q->orWhereNull('challan_template_id'))
+            ->when($template->is_default, fn($q) => $q->orWhereNull('challan_template_id'))
             ->pluck('id')
             ->merge($additionalSchemeIds)
             ->unique()
@@ -667,7 +667,7 @@ class GbpayService
                         Application::STAGE_DISBURSED,
                     ]);
             })
-            ->whereDoesntHave('bills', fn ($bq) => $bq->where('status', 'paid'))
+            ->whereDoesntHave('bills', fn($bq) => $bq->where('status', 'paid'))
             ->when($approvedAndPendingBillsOnly, function ($q) {
                 $q->where(function ($sq) {
                     $sq->whereIn('current_stage', [
@@ -676,7 +676,7 @@ class GbpayService
                         Application::STAGE_ELIGIBLE_BENEFICIARY,
                         'directorate_approved',
                     ])->orWhere('status', 'directorate_approved')
-                      ->orWhereHas('bills', fn ($bq) => $bq->where('status', 'pending'));
+                        ->orWhereHas('bills', fn($bq) => $bq->where('status', 'pending'));
                 });
             })
             ->pluck('id');
@@ -688,7 +688,7 @@ class GbpayService
                     ->lockForUpdate()
                     ->first();
 
-                if (! $lockedApp || $lockedApp->isChallanPaid() || $lockedApp->isRejected() || $lockedApp->current_stage === Application::STAGE_DORMANT) {
+                if (!$lockedApp || $lockedApp->isChallanPaid() || $lockedApp->isRejected() || $lockedApp->current_stage === Application::STAGE_DORMANT) {
                     return false;
                 }
 
@@ -696,7 +696,7 @@ class GbpayService
 
                 if ($lockedApp->items->isNotEmpty()) {
                     foreach ($lockedApp->items as $item) {
-                        if (! $item->is_free && $item->inherits_template_share) {
+                        if (!$item->is_free && $item->inherits_template_share) {
                             $oldPayable = (float) $item->farmer_payable_amount;
                             $oldGovtPct = (float) $item->govt_share_pct;
                             $item->recalculateFinancials($template, false)->save();
@@ -724,16 +724,16 @@ class GbpayService
                         $oldAmount = (int) ceil((float) ($lockedApp->challan_amount ?? 0));
                         $pendingBill = $lockedApp->bills->firstWhere('status', 'pending');
 
-                        if ($stage !== Application::STAGE_CHALLAN_ISSUED || $oldAmount !== $newPayable || ! $pendingBill || (int) $pendingBill->bill_amount !== $newPayable) {
+                        if ($stage !== Application::STAGE_CHALLAN_ISSUED || $oldAmount !== $newPayable || !$pendingBill || (int) $pendingBill->bill_amount !== $newPayable) {
                             $validityDays = (int) (($template?->validity_days) ?: 10);
                             $lockedApp->challan_amount = $newPayable;
-                            if (! $lockedApp->challan_no) {
+                            if (!$lockedApp->challan_no) {
                                 $lockedApp->challan_no = 'CHL-' . date('Y') . '-' . str_pad((string) $lockedApp->id, 6, '0', STR_PAD_LEFT);
                             }
-                            if (! $lockedApp->challan_issued_at) {
+                            if (!$lockedApp->challan_issued_at) {
                                 $lockedApp->challan_issued_at = now();
                             }
-                            if (! $lockedApp->challan_due_date) {
+                            if (!$lockedApp->challan_due_date) {
                                 $lockedApp->challan_due_date = now()->addDays($validityDays)->toDateString();
                             }
                             if ($stage !== Application::STAGE_CHALLAN_ISSUED) {
@@ -789,6 +789,197 @@ class GbpayService
         }
 
         return $synced;
+    }
+
+    /**
+     * Reconcile GBPay bills, challan amount, and generate a new challan (with updated PSID & PDF)
+     * when an AD/DD modifies applicant details, district, or approved bags/quantities
+     * on an APPROVED (unpaid) application.
+     */
+    public function reconcileApprovedApplicationOnEdit(
+        Application $application,
+        ?int $explicitChallanAmount = null,
+        ?int $actorUserId = null
+
+    ): array {
+        $lockedApp = Application::where('id', $application->id)
+            ->with(['items', 'bills', 'scheme.challanTemplate', 'district', 'applicant'])
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $stage = $lockedApp->current_stage ?: $lockedApp->status;
+        $isApprovedStage = in_array($stage, [
+            Application::STAGE_APPROVED,
+            Application::STAGE_CHALLAN_ISSUED,
+            Application::STAGE_ELIGIBLE_BENEFICIARY,
+            Application::STAGE_PAYMENT_PROOF_SUBMITTED,
+            'directorate_approved',
+        ], true);
+
+        if (!$isApprovedStage || $lockedApp->isChallanPaid() || $lockedApp->isRejected() || $stage === Application::STAGE_DORMANT || (float) ($lockedApp->distributed_quantity ?? 0) > 0) {
+            return [
+                'reconciled' => false,
+                'reason' => 'not_approved_or_locked',
+            ];
+        }
+
+        $oldPsid = $lockedApp->psid;
+        $oldChallanNo = $lockedApp->challan_no;
+        $oldAmount = $lockedApp->challan_amount !== null ? (int) ceil((float) $lockedApp->challan_amount) : null;
+
+        $breakdown = $lockedApp->getChallanBreakdown();
+        $template = $breakdown['template'];
+        $effectivePayable = $explicitChallanAmount !== null
+            ? $explicitChallanAmount
+            : (int) ceil((float) ($breakdown['final_bill'] ?? 0));
+
+        if ($lockedApp->scheme?->requires_challan && $effectivePayable > 0) {
+            $validityDays = (int) ($template->validity_days ?: 10);
+            $newChallanNo = $this->nextRevisedChallanNo($lockedApp);
+
+            $lockedApp->challan_no = $newChallanNo;
+            $lockedApp->challan_amount = $effectivePayable;
+            $lockedApp->challan_issued_at = now();
+            if (!$lockedApp->challan_due_date) {
+                $lockedApp->challan_due_date = now()->addDays($validityDays)->toDateString();
+            }
+            $lockedApp->current_stage = Application::STAGE_CHALLAN_ISSUED;
+            $lockedApp->status = 'directorate_approved';
+            $lockedApp->stage_updated_at = now();
+            $lockedApp->saveQuietly();
+
+            // Force a new GBPay Bill & PSID (cancels previous pending bills & records new Bill + GbpayResponse)
+            $bill = $this->createOrUpdateBillForApplication($lockedApp, (float) $effectivePayable, true);
+
+            // Generate and store a new Challan PDF with the updated applicant & billing details
+            $challanPath = $this->storeChallanPdf($lockedApp->fresh(['scheme.department', 'scheme.challanTemplate', 'applicant', 'district', 'items']), $bill, $breakdown);
+            if ($challanPath) {
+                $lockedApp->challan_file_path = $challanPath;
+                $lockedApp->saveQuietly();
+            }
+
+            ApplicationStatusLog::create([
+                'application_id' => $lockedApp->id,
+                'from_status' => $stage,
+                'to_status' => Application::STAGE_CHALLAN_ISSUED,
+                'user_id' => $actorUserId,
+                'note' => "GBPay bill reconciled & new challan {$newChallanNo} generated (PSID: {$bill->psid}, Amount: Rs. " . number_format($effectivePayable) . ", Approved Qty: " . ($breakdown['approved_bags'] ?? 1) . ').',
+            ]);
+
+            AccessAuditLog::log('gbpay_bill_reconciled_on_edit', Application::class, (string) $lockedApp->id, [
+                'old_challan_no' => $oldChallanNo,
+                'new_challan_no' => $newChallanNo,
+                'old_psid' => $oldPsid,
+                'new_psid' => $bill->psid,
+                'old_amount' => $oldAmount,
+                'new_amount' => $effectivePayable,
+                'approved_bags' => $breakdown['approved_bags'] ?? null,
+                'bill_id' => $bill->bill_id,
+            ]);
+
+            return [
+                'reconciled' => true,
+                'bill' => $bill,
+                'challan_no' => $newChallanNo,
+                'psid' => $bill->psid,
+                'amount' => $effectivePayable,
+                'challan_file_path' => $challanPath,
+            ];
+        }
+
+        // Net payable dropped to Rs. 0 or scheme does not require challan
+        $lockedApp->bills()->where('status', 'pending')->update(['status' => 'cancelled']);
+        $lockedApp->update([
+            'current_stage' => Application::STAGE_ELIGIBLE_BENEFICIARY,
+            'status' => 'directorate_approved',
+            'challan_no' => null,
+            'challan_amount' => null,
+            'challan_due_date' => null,
+            'challan_issued_at' => null,
+            'challan_file_path' => null,
+            'psid' => null,
+            'stage_updated_at' => now(),
+            'lock_version' => ($lockedApp->lock_version ?? 1) + 1,
+        ]);
+
+        ApplicationStatusLog::create([
+            'application_id' => $lockedApp->id,
+            'from_status' => $stage,
+            'to_status' => Application::STAGE_ELIGIBLE_BENEFICIARY,
+            'user_id' => $actorUserId,
+            'note' => 'Net payable dropped to Rs. 0 after approved item/fee update; pending PSID cancelled and application promoted to Eligible Beneficiary.',
+        ]);
+
+        return [
+            'reconciled' => true,
+            'bill' => null,
+            'challan_no' => null,
+            'psid' => null,
+            'amount' => 0,
+            'challan_file_path' => null,
+        ];
+    }
+
+    /**
+     * Generate a distinct revised challan number when regenerating an unpaid challan.
+     */
+    protected function nextRevisedChallanNo(Application $application): string
+    {
+        $base = 'CHL-' . now()->format('Y') . '-' . str_pad((string) $application->id, 6, '0', STR_PAD_LEFT);
+        $current = trim((string) ($application->challan_no ?? ''));
+
+        if ($current === '') {
+            return $base;
+        }
+
+        if (preg_match('/^(.*)-R(\d+)$/', $current, $matches)) {
+            $rev = ((int) $matches[2]) + 1;
+            return $matches[1] . '-R' . $rev;
+        }
+
+        return $current . '-R1';
+    }
+
+    /**
+     * Render and store the updated Challan PDF on public disk.
+     */
+    protected function storeChallanPdf(Application $application, Bill $bill, array $breakdown): ?string
+    {
+        try {
+            $psidConfig = PsidConfig::getActive($application->scheme_id);
+            $qrCodeBase64 = \App\Support\QrCodeGenerator::toBase64Png($bill->psid, 3, 2);
+
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('public.applications.challan-pdf', [
+                'application' => $application,
+                'bill' => $bill,
+                'psidConfig' => $psidConfig,
+                'qrCodeBase64' => $qrCodeBase64,
+                'scheme' => $application->scheme,
+                'applicant' => $application->applicant,
+                'district' => $application->district,
+                'template' => $breakdown['template'],
+                'breakdown' => $breakdown,
+            ])->setPaper('a4', 'landscape')
+                ->setOption([
+                    'isHtml5ParserEnabled' => true,
+                    'isRemoteEnabled' => false,
+                    'dpi' => 96,
+                    'defaultFont' => 'DejaVu Sans',
+                ]);
+
+            $relativePath = "applications/{$application->application_no}/Challan-{$application->challan_no}.pdf";
+            \Illuminate\Support\Facades\Storage::disk('public')->put($relativePath, $pdf->output());
+
+            return $relativePath;
+        } catch (\Throwable $e) {
+            Log::warning('Failed to store regenerated challan PDF', [
+                'application_id' => $application->id,
+                'challan_no' => $application->challan_no,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 }
 
