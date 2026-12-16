@@ -131,6 +131,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Review workflow — all authenticated staff
         Route::get('applications', [ApplicationReviewController::class, 'index'])->name('applications.index');
         Route::get('applications/export', [ApplicationReviewController::class, 'export'])->name('applications.export');
+        Route::post('applications/bulk-reject-overdue', [ApplicationReviewController::class, 'bulkRejectOverdue'])->name('applications.bulk-reject-overdue');
         Route::get('applications/{application}', [ApplicationReviewController::class, 'show'])->name('applications.show');
         Route::get('applications/{application}/edit', [ApplicationReviewController::class, 'edit'])->name('applications.edit');
         Route::put('applications/{application}', [ApplicationReviewController::class, 'update'])->name('applications.update');

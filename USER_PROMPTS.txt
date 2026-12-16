@@ -6,10 +6,10 @@
 Project Name       : alfgb (ALF Dashboard & Citizen Schemes Portal)
 Local Path         : c:\xampp\htdocs\alfgb
 Repository         : https://github.com/ibrar06hussain/alf_dashboard.git
-Total Prompts Logged: 205
+Total Prompts Logged: 206
 First Prompt Date  : 2026-09-29T17:20:33+05:00 (UTC: 2026-09-29T12:20:33Z)
-Latest Prompt Date : 2026-12-03T17:12:57+05:00 (UTC: 2026-12-03T12:12:57Z)
-File Last Updated  : 2026-12-03 17:12:57 (PKT)
+Latest Prompt Date : 2026-12-16T13:47:48+05:00 (UTC: 2026-12-16T08:47:48Z)
+File Last Updated  : 2026-12-16 13:47:48 (PKT)
 
 NOTE FOR FUTURE PROMPTS:
 This file records every prompt sent by the user in this project.
@@ -2332,6 +2332,14 @@ Date & Time (UTC)   : 2026-12-03T12:12:57Z
 Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
 --------------------------------------------------------------------------------
 if a bill is in correct from pending bills and doesnot match bags * rate * 50% update its record in bills table to correct figure 
+
+--------------------------------------------------------------------------------
+PROMPT #206
+Date & Time (Local) : 2026-12-16T13:47:48+05:00
+Date & Time (UTC)   : 2026-12-16T08:47:48Z
+Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
+--------------------------------------------------------------------------------
+check if an application is rejected by the deputy director if the quota reserved will be removed from the calculations , also show the applications seperately which are rejected,, also highlight applications whose challan upload deadlines passes so that deputy director can easily refuse that application /grill-me 
 
 ================================================================================
                          END OF CURRENT PROMPTS LOG                             

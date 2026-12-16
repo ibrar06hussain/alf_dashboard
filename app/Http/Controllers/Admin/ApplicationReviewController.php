@@ -141,12 +141,76 @@ class ApplicationReviewController extends Controller
             }
         }
 
+        $activeTab = $this->resolveActiveTab($request, $isFieldOfficer);
+        $tabCounts = [
+            'active' => 0,
+            'overdue' => 0,
+            'rejected' => 0,
+        ];
+
+        if (! $isAjaxPagination && ! $isFieldOfficer) {
+            $today = now()->toDateString();
+            $tabBase = Application::query()->authorizedFor($user);
+            if ($request->filled('department_id')) {
+                $deptId = $request->integer('department_id');
+                if ($user->isGlobalScope() || in_array($deptId, $user->authorizedDepartmentIds(), true)) {
+                    $tabBase->whereHas('scheme', fn ($q) => $q->where('department_id', $deptId));
+                }
+            }
+            if ($request->filled('district_id')) {
+                $distId = $request->integer('district_id');
+                if ($user->isGlobalScope() || in_array($distId, $user->authorizedDistrictIds(), true)) {
+                    $tabBase->where('district_id', $distId);
+                }
+            }
+            if ($request->filled('scheme_id')) {
+                $tabBase->where('scheme_id', $request->integer('scheme_id'));
+            }
+
+            $tabCounts['active'] = (clone $tabBase)
+                ->where(fn ($q) => $q->whereNull('current_stage')->orWhere('current_stage', '!=', Application::STAGE_REJECTED))
+                ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', Application::STATUS_REJECTED))
+                ->count();
+
+            $tabCounts['rejected'] = (clone $tabBase)
+                ->where(fn ($q) => $q->where('current_stage', Application::STAGE_REJECTED)->orWhere('status', Application::STATUS_REJECTED))
+                ->count();
+
+            $tabCounts['overdue'] = (clone $tabBase)
+                ->whereIn('current_stage', [Application::STAGE_CHALLAN_ISSUED, Application::STAGE_DORMANT])
+                ->whereNotNull('challan_due_date')
+                ->whereDate('challan_due_date', '<', $today)
+                ->whereNull('challan_paid_at')
+                ->whereNull('payment_verified_at')
+                ->whereNull('payment_receipt_path')
+                ->whereDoesntHave('bills', fn ($bq) => $bq->where('status', 'paid'))
+                ->count();
+        }
+
         $applications = $query->paginate(25)->withQueryString();
 
         return view('admin.applications.index', compact(
             'applications', 'departments', 'districts', 'schemes', 'statuses', 'pageStats',
-            'isFieldOfficer', 'pendingCount', 'completedCount'
+            'isFieldOfficer', 'pendingCount', 'completedCount', 'activeTab', 'tabCounts'
         ));
+    }
+
+    private function resolveActiveTab(Request $request, bool $isFieldOfficer): string
+    {
+        if ($isFieldOfficer) {
+            return 'active';
+        }
+
+        $requestedTab = (string) $request->input('tab', '');
+        if (in_array($requestedTab, ['active', 'overdue', 'rejected'], true)) {
+            return $requestedTab;
+        }
+
+        if ($request->string('status')->toString() === Application::STAGE_REJECTED) {
+            return 'rejected';
+        }
+
+        return 'active';
     }
 
     public function export(Request $request): \Symfony\Component\HttpFoundation\Response
@@ -338,7 +402,34 @@ class ApplicationReviewController extends Controller
         }
 
         if ($request->filled('status')) {
-            $query->where('status', $request->string('status'));
+            $statusVal = $request->string('status')->toString();
+            $query->where(function ($sq) use ($statusVal) {
+                $sq->where('current_stage', $statusVal)
+                   ->orWhere('status', $statusVal);
+            });
+        }
+
+        if (! ($user->hasRole('Field Officer') && ! $user->hasRole('Super Admin'))) {
+            $activeTab = $this->resolveActiveTab($request, false);
+            if ($activeTab === 'rejected') {
+                $query->where(function ($rq) {
+                    $rq->where('current_stage', Application::STAGE_REJECTED)
+                       ->orWhere('status', Application::STATUS_REJECTED);
+                });
+            } elseif ($activeTab === 'overdue') {
+                $today = now()->toDateString();
+                $query->whereIn('current_stage', [Application::STAGE_CHALLAN_ISSUED, Application::STAGE_DORMANT])
+                    ->whereNotNull('challan_due_date')
+                    ->whereDate('challan_due_date', '<', $today)
+                    ->whereNull('challan_paid_at')
+                    ->whereNull('payment_verified_at')
+                    ->whereNull('payment_receipt_path')
+                    ->whereDoesntHave('bills', fn ($bq) => $bq->where('status', 'paid'));
+            } else {
+                // Active tab: exclude rejected applications so they are shown separately
+                $query->where(fn ($q) => $q->whereNull('current_stage')->orWhere('current_stage', '!=', Application::STAGE_REJECTED))
+                    ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', Application::STATUS_REJECTED));
+            }
         }
 
         if ($request->filled('department_id')) {
@@ -709,6 +800,68 @@ class ApplicationReviewController extends Controller
         } catch (\Throwable $e) {
             return back()->with('error', $e->getMessage());
         }
+    }
+
+    /**
+     * Bulk refuse/reject overdue challan applications (releases reserved quota & cancels pending bills).
+     */
+    public function bulkRejectOverdue(Request $request): RedirectResponse
+    {
+        $user = auth()->user();
+
+        if (! $user->hasAnyRole(['District Deputy Director', 'District Officer', 'Director Agriculture', 'Director Livestock', 'Director Fisheries'])) {
+            abort(403, 'Unauthorized. Only Deputy Directors or Directors can refuse overdue applications.');
+        }
+
+        $data = $request->validate([
+            'application_ids' => ['required', 'array', 'min:1'],
+            'application_ids.*' => ['integer', 'exists:applications,id'],
+            'rejection_reason' => ['required', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        $today = now()->toDateString();
+        $apps = Application::authorizedFor($user)
+            ->whereIn('id', $data['application_ids'])
+            ->get();
+
+        $rejectedCount = 0;
+        $skippedCount = 0;
+
+        foreach ($apps as $app) {
+            $allowed = $this->allowedTransitions($user, $app);
+            $isOverdueUnpaid = ! $app->isRejected()
+                && ! $app->isChallanPaid()
+                && empty($app->payment_receipt_path)
+                && $app->challan_due_date !== null
+                && $app->challan_due_date->format('Y-m-d') < $today
+                && in_array($app->current_stage, [Application::STAGE_CHALLAN_ISSUED, Application::STAGE_DORMANT], true);
+
+            if (! $isOverdueUnpaid || ! in_array(Application::STAGE_REJECTED, $allowed, true)) {
+                $skippedCount++;
+                continue;
+            }
+
+            try {
+                $this->lifecycle->transition($app, Application::STAGE_REJECTED, $user, [
+                    'rejection_reason' => $data['rejection_reason'],
+                    'note' => $data['rejection_reason'],
+                ]);
+                $rejectedCount++;
+            } catch (\Throwable $e) {
+                $skippedCount++;
+            }
+        }
+
+        if ($rejectedCount === 0) {
+            return back()->with('error', 'No eligible overdue unpaid applications could be refused.');
+        }
+
+        $msg = "Refused {$rejectedCount} overdue application(s). Reserved quota has been released and pending GBPay bills cancelled.";
+        if ($skippedCount > 0) {
+            $msg .= " ({$skippedCount} skipped because already paid, rejected, or outside scope.)";
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function submitSurveyFindings(Request $request, \App\Models\ApplicationSurvey $survey): RedirectResponse
