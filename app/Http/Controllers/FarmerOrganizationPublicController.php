@@ -27,7 +27,7 @@ class FarmerOrganizationPublicController extends Controller
 
         $analytics = Cache::remember($cacheKey, 300, function () use ($filters) {
             $allActiveRecords = FarmerOrganization::query()
-                ->select(['id', 'district_id', 'sheet_code', 'division_name', 'district_name', 'sub_division', 'uc_mc', 'village_name', 'organization_name', 'is_vo_formed', 'focal_person_name', 'focal_person_phone', 'focal_person_raw', 'is_active'])
+                ->select(['id', 'district_id', 'sheet_code', 'division_name', 'district_name', 'sub_division', 'uc_mc', 'village_name', 'organization_name', 'is_vo_formed', 'focal_person_name', 'focal_person_phone', 'focal_person_raw', 'members_count', 'is_active'])
                 ->where('is_active', true)
                 ->orderBy('id')
                 ->get();
@@ -59,7 +59,11 @@ class FarmerOrganizationPublicController extends Controller
             $analytics['rawUcMap']
         );
 
-        $organizations = $query->orderBy('id')->paginate(50)->withQueryString();
+        $organizations = $query
+            ->withCount('members as members_count_relation')
+            ->orderBy('id')
+            ->paginate(50)
+            ->withQueryString();
 
         return view('public.organizations.index', compact(
             'summaryRows',

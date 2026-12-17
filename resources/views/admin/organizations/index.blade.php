@@ -203,7 +203,10 @@
 
 @section('content')
 @php
-    $canManage = auth()->user()?->hasRole('Super Admin');
+    $authUser = auth()->user();
+    $canManage = $canManage ?? ($authUser?->hasAnyRole(['Super Admin', 'District Deputy Director', 'District Officer']) || (bool) $authUser?->can('pages.organizations'));
+    $allowedDistrictNames = $districts->pluck('name')->map(fn ($n) => strtolower(trim((string) $n)))->all();
+    $isGlobalUser = $authUser?->isGlobalScope() || $authUser?->hasRole('Super Admin');
     $pageStats = [
         [
             'label' => 'Total Villages (10 Districts)',
@@ -222,6 +225,12 @@
             'value' => $totals['no_vos_formed'],
             'icon' => 'fa-solid fa-circle-exclamation',
             'tone' => 'amber',
+        ],
+        [
+            'label' => 'Total Registered Members',
+            'value' => $totals['total_members'] ?? 0,
+            'icon' => 'fa-solid fa-users',
+            'tone' => 'teal',
         ],
         [
             'label' => 'Overall GB VO Coverage',
@@ -254,9 +263,17 @@
     </div>
 
     @if($canManage)
-        <button type="button" class="btn btn-primary fw-bold" onclick="openAddOrgModal()">
-            <i class="fa-solid fa-plus me-1"></i> Add New Organization / Village
-        </button>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a href="{{ route('admin.organizations.sample-sheet') }}" class="btn btn-outline-primary btn-sm fw-bold">
+                <i class="fa-solid fa-download me-1"></i> Download Sample Excel
+            </a>
+            <button type="button" class="btn btn-success btn-sm fw-bold" onclick="openImportOrgModal()">
+                <i class="fa-solid fa-file-arrow-up me-1"></i> Upload Excel Sheet
+            </button>
+            <button type="button" class="btn btn-primary fw-bold" onclick="openAddOrgModal()">
+                <i class="fa-solid fa-plus me-1"></i> Add New Organization / Village
+            </button>
+        </div>
     @endif
 </div>
 
@@ -616,6 +633,7 @@
                         <th>UC / MC</th>
                         <th>Name of Village</th>
                         <th>Name of Existing Agri Cooperative / CBO / Farmer Organization / VO</th>
+                        <th class="text-center">Members</th>
                         <th>Focal Person &amp; Contact</th>
                         @if($canManage)
                             <th class="text-end" style="width: 140px;">Actions</th>
@@ -624,6 +642,10 @@
                 </thead>
                 <tbody>
                     @forelse($organizations as $idx => $org)
+                        @php
+                            $rowMembersCount = $org->effectiveMembersCount();
+                            $canManageRow = $canManage && ($isGlobalUser || in_array(strtolower(trim((string) $org->district_name)), $allowedDistrictNames, true));
+                        @endphp
                         <tr>
                             <td class="text-muted">{{ ($organizations->firstItem() ?? 1) + $idx }}</td>
                             <td>{{ $org->division_name ?: '—' }}</td>
@@ -643,6 +665,11 @@
                                     <span class="badge bg-warning-subtle text-warning-emphasis">Not Formed Yet</span>
                                 @endif
                             </td>
+                            <td class="text-center">
+                                <span class="badge {{ $rowMembersCount > 0 ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-muted border' }}">
+                                    <i class="fa-solid fa-users me-1"></i>{{ number_format($rowMembersCount) }}
+                                </span>
+                            </td>
                             <td>
                                 @if($org->focal_person_name || $org->focal_person_phone)
                                     <div class="fw-semibold">{{ $org->focal_person_name ?: $org->focal_person_raw }}</div>
@@ -657,43 +684,56 @@
                             </td>
                             @if($canManage)
                                 <td class="text-end">
-                                    <div class="d-inline-flex gap-1">
-                                        <button type="button"
-                                                class="btn btn-sm btn-outline-primary"
-                                                title="Edit Organization"
-                                                data-org="{{ json_encode([
-                                                    'id' => $org->id,
-                                                    'update_url' => route('admin.organizations.update', $org->id),
-                                                    'district_name' => $org->district_name,
-                                                    'division_name' => $org->division_name,
-                                                    'sub_division' => $org->sub_division,
-                                                    'uc_mc' => $org->uc_mc,
-                                                    'village_name' => $org->village_name,
-                                                    'organization_name' => $org->organization_name,
-                                                    'is_vo_formed' => (bool) $org->is_vo_formed,
-                                                    'focal_person_name' => $org->focal_person_name,
-                                                    'focal_person_phone' => $org->focal_person_phone,
-                                                ]) }}"
-                                                onclick="openEditOrgModal(this)">
-                                            <i class="fa-solid fa-pen"></i>
-                                        </button>
-
-                                        <form method="POST"
-                                              action="{{ route('admin.organizations.destroy', $org->id) }}"
-                                              onsubmit="return confirm('Are you sure you want to delete the village organization record for {{ addslashes($org->village_name) }} ({{ addslashes($org->district_name) }})?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Organization">
-                                                <i class="fa-solid fa-trash"></i>
+                                    @if($canManageRow)
+                                        <div class="d-inline-flex gap-1">
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary"
+                                                    title="Edit Organization"
+                                                    data-org="{{ json_encode([
+                                                        'id' => $org->id,
+                                                        'update_url' => route('admin.organizations.update', $org->id),
+                                                        'district_name' => $org->district_name,
+                                                        'division_name' => $org->division_name,
+                                                        'sub_division' => $org->sub_division,
+                                                        'uc_mc' => $org->uc_mc,
+                                                        'village_name' => $org->village_name,
+                                                        'organization_name' => $org->organization_name,
+                                                        'is_vo_formed' => (bool) $org->is_vo_formed,
+                                                        'focal_person_name' => $org->focal_person_name,
+                                                        'focal_person_phone' => $org->focal_person_phone,
+                                                        'members_count' => $rowMembersCount,
+                                                        'members' => $org->members->map(fn ($m) => [
+                                                            'member_name' => $m->member_name,
+                                                            'father_name' => $m->father_name,
+                                                            'cnic' => $m->cnic,
+                                                            'phone' => $m->phone,
+                                                            'designation' => $m->designation,
+                                                            'is_focal_person' => (bool) $m->is_focal_person,
+                                                        ])->values()->all(),
+                                                    ]) }}"
+                                                    onclick="openEditOrgModal(this)">
+                                                <i class="fa-solid fa-pen"></i>
                                             </button>
-                                        </form>
-                                    </div>
+
+                                            <form method="POST"
+                                                  action="{{ route('admin.organizations.destroy', $org->id) }}"
+                                                  onsubmit="return confirm('Are you sure you want to delete the village organization record for {{ addslashes($org->village_name) }} ({{ addslashes($org->district_name) }})?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Organization">
+                                                    <i class="fa-solid fa-trash"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    @else
+                                        <span class="badge bg-light text-muted border">View Only</span>
+                                    @endif
                                 </td>
                             @endif
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $canManage ? 9 : 8 }}" class="text-center py-4 text-muted">
+                            <td colspan="{{ $canManage ? 10 : 9 }}" class="text-center py-4 text-muted">
                                 No organization records found matching your search.
                             </td>
                         </tr>
@@ -727,11 +767,13 @@
                             <select name="district_name" id="add_district_name" class="form-select" required onchange="syncDivisionFromDistrict('add')">
                                 <option value="">Select District...</option>
                                 @foreach(\App\Models\FarmerOrganization::SHEET_DISTRICT_MAP as $code => $meta)
-                                    <option value="{{ $meta['district'] }}"
-                                            data-division="{{ $meta['division'] }}"
-                                            @selected($activeSheet === $code || $activeDistrict === $meta['district'])>
-                                        {{ $meta['district'] }} ({{ $code }})
-                                    </option>
+                                    @if($isGlobalUser || in_array(strtolower($meta['district']), $allowedDistrictNames, true))
+                                        <option value="{{ $meta['district'] }}"
+                                                data-division="{{ $meta['division'] }}"
+                                                @selected($activeSheet === $code || $activeDistrict === $meta['district'] || (! $isGlobalUser && count($allowedDistrictNames) === 1))>
+                                            {{ $meta['district'] }} ({{ $code }})
+                                        </option>
+                                    @endif
                                 @endforeach
                             </select>
                         </div>
@@ -767,14 +809,29 @@
                             <input type="text" name="organization_name" id="add_organization_name" class="form-control" placeholder="Enter Organization / Cooperative Name (leave blank if not formed yet)">
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Focal Person Name</label>
                             <input type="text" name="focal_person_name" class="form-control" placeholder="Name of President / Secretary / Focal Person">
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Focal Person Contact Number</label>
                             <input type="text" name="focal_person_phone" class="form-control" placeholder="e.g. 0345-1234567">
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Total Members Count</label>
+                            <input type="number" min="0" name="members_count" id="add_members_count" class="form-control" value="0" placeholder="e.g. 15">
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <label class="form-label fw-bold mb-0">Organization Members (Optional Detailed List)</label>
+                                <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-0 px-2" onclick="addOrgMemberRow('add')">
+                                    <i class="fa-solid fa-user-plus me-1"></i> Add Member
+                                </button>
+                            </div>
+                            <div id="add_members_container" class="d-flex flex-column gap-2"></div>
                         </div>
                     </div>
                 </div>
@@ -804,9 +861,11 @@
                             <label class="form-label fw-bold">District <span class="text-danger">*</span></label>
                             <select name="district_name" id="edit_district_name" class="form-select" required onchange="syncDivisionFromDistrict('edit')">
                                 @foreach(\App\Models\FarmerOrganization::SHEET_DISTRICT_MAP as $code => $meta)
-                                    <option value="{{ $meta['district'] }}" data-division="{{ $meta['division'] }}">
-                                        {{ $meta['district'] }} ({{ $code }})
-                                    </option>
+                                    @if($isGlobalUser || in_array(strtolower($meta['district']), $allowedDistrictNames, true))
+                                        <option value="{{ $meta['district'] }}" data-division="{{ $meta['division'] }}">
+                                            {{ $meta['district'] }} ({{ $code }})
+                                        </option>
+                                    @endif
                                 @endforeach
                             </select>
                         </div>
@@ -842,14 +901,29 @@
                             <input type="text" name="organization_name" id="edit_organization_name" class="form-control" placeholder="Enter Organization / Cooperative Name">
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Focal Person Name</label>
                             <input type="text" name="focal_person_name" id="edit_focal_person_name" class="form-control">
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-bold">Focal Person Contact Number</label>
                             <input type="text" name="focal_person_phone" id="edit_focal_person_phone" class="form-control">
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold">Total Members Count</label>
+                            <input type="number" min="0" name="members_count" id="edit_members_count" class="form-control" value="0">
+                        </div>
+
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <label class="form-label fw-bold mb-0">Organization Members (Detailed List)</label>
+                                <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-0 px-2" onclick="addOrgMemberRow('edit')">
+                                    <i class="fa-solid fa-user-plus me-1"></i> Add Member
+                                </button>
+                            </div>
+                            <div id="edit_members_container" class="d-flex flex-column gap-2"></div>
                         </div>
                     </div>
                 </div>
@@ -857,6 +931,47 @@
                     <button type="button" class="btn btn-outline-secondary" onclick="closeEditOrgModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary fw-bold">
                         <i class="fa-solid fa-check me-1"></i> Update Organization
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {{-- IMPORT EXCEL MODAL --}}
+    <div id="importOrgModalBackdrop" class="alf-custom-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="importOrgModalTitle">
+        <div class="alf-custom-modal-dialog">
+            <div class="alf-custom-modal-header">
+                <h5 id="importOrgModalTitle"><i class="fa-solid fa-file-excel me-2"></i>Upload Farmer Organizations Excel Sheet</h5>
+                <button type="button" class="btn-close btn-close-white" onclick="closeImportOrgModal()" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="{{ route('admin.organizations.import') }}" enctype="multipart/form-data">
+                @csrf
+                <div class="alf-custom-modal-body">
+                    <div class="alert alert-info small mb-3">
+                        <div class="fw-bold mb-1"><i class="fa-solid fa-circle-info me-1"></i> How to prepare your Excel sheet:</div>
+                        <ul class="mb-2 ps-3">
+                            <li>Download the pre-formatted sample Excel workbook below (contains <strong>Organizations</strong> sheet and an optional <strong>Members</strong> sheet).</li>
+                            <li><strong>Sheet 1 (Organizations):</strong> <code>District</code>, <code>Sub Division / Tehsil</code>, <code>UC / MC</code>, <code>Village Name</code>, <code>Organization Name</code>, <code>VO Formed (Yes/No)</code>, <code>Focal Person Name</code>, <code>Focal Person Phone</code>, <code>Members Count</code>.</li>
+                            <li><strong>Sheet 2 (Members - Optional):</strong> <code>District</code>, <code>Village Name</code>, <code>Organization Name</code>, <code>Member Name</code>, <code>Father Name</code>, <code>CNIC</code>, <code>Phone</code>, <code>Designation</code>, <code>Is Focal Person (Yes/No)</code>.</li>
+                            @if(! $isGlobalUser)
+                                <li class="text-danger fw-semibold">District Scope: Only rows belonging to your assigned district(s) will be imported.</li>
+                            @endif
+                        </ul>
+                        <a href="{{ route('admin.organizations.sample-sheet') }}" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="fa-solid fa-download me-1"></i> Download Sample Excel Sheet (.xlsx)
+                        </a>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-bold">Select Excel / CSV File <span class="text-danger">*</span></label>
+                        <input type="file" name="excel_file" accept=".xlsx,.xls,.csv" class="form-control" required>
+                        <div class="form-text">Supported formats: <code>.xlsx</code>, <code>.xls</code>, <code>.csv</code> (Max 10 MB).</div>
+                    </div>
+                </div>
+                <div class="alf-custom-modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" onclick="closeImportOrgModal()">Cancel</button>
+                    <button type="submit" class="btn btn-success fw-bold">
+                        <i class="fa-solid fa-cloud-arrow-up me-1"></i> Upload &amp; Import Data
                     </button>
                 </div>
             </form>
@@ -1025,6 +1140,8 @@
         const el = document.getElementById('addOrgModalBackdrop');
         if (!el) return;
         if (el.parentElement !== document.body) document.body.appendChild(el);
+        const container = document.getElementById('add_members_container');
+        if (container) container.innerHTML = '';
         syncDivisionFromDistrict('add');
         el.classList.add('is-open');
     }
@@ -1032,6 +1149,63 @@
     function closeAddOrgModal() {
         const el = document.getElementById('addOrgModalBackdrop');
         if (el) el.classList.remove('is-open');
+    }
+
+    function openImportOrgModal() {
+        const el = document.getElementById('importOrgModalBackdrop');
+        if (!el) return;
+        if (el.parentElement !== document.body) document.body.appendChild(el);
+        el.classList.add('is-open');
+    }
+
+    function closeImportOrgModal() {
+        const el = document.getElementById('importOrgModalBackdrop');
+        if (el) el.classList.remove('is-open');
+    }
+
+    function addOrgMemberRow(prefix, memberData = {}) {
+        const container = document.getElementById(prefix + '_members_container');
+        if (!container) return;
+        const idx = container.children.length;
+        const row = document.createElement('div');
+        row.className = 'border rounded p-2 bg-light org-member-item';
+        const safe = (v) => String(v || '').replace(/"/g, '&quot;');
+        row.innerHTML = `
+            <div class="row g-2 align-items-center">
+                <div class="col-md-3">
+                    <input type="text" name="members[${idx}][member_name]" class="form-control form-control-sm" placeholder="Member Name *" value="${safe(memberData.member_name)}">
+                </div>
+                <div class="col-md-2">
+                    <input type="text" name="members[${idx}][father_name]" class="form-control form-control-sm" placeholder="Father Name" value="${safe(memberData.father_name)}">
+                </div>
+                <div class="col-md-2">
+                    <input type="text" name="members[${idx}][cnic]" class="form-control form-control-sm" placeholder="CNIC" value="${safe(memberData.cnic)}">
+                </div>
+                <div class="col-md-2">
+                    <input type="text" name="members[${idx}][phone]" class="form-control form-control-sm" placeholder="Phone" value="${safe(memberData.phone)}">
+                </div>
+                <div class="col-md-2">
+                    <input type="text" name="members[${idx}][designation]" class="form-control form-control-sm" placeholder="Role" value="${safe(memberData.designation)}">
+                </div>
+                <div class="col-md-1 text-end">
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="this.closest('.org-member-item').remove(); syncMemberCountFromRows('${prefix}');" title="Remove member">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            </div>
+        `;
+        container.appendChild(row);
+        syncMemberCountFromRows(prefix);
+    }
+
+    function syncMemberCountFromRows(prefix) {
+        const container = document.getElementById(prefix + '_members_container');
+        const countInput = document.getElementById(prefix + '_members_count');
+        if (!container || !countInput) return;
+        const rowsCount = container.children.length;
+        if (rowsCount > parseInt(countInput.value || '0', 10)) {
+            countInput.value = rowsCount;
+        }
     }
 
     function openEditOrgModal(btn) {
@@ -1053,6 +1227,14 @@
         document.getElementById('edit_is_vo_formed').checked = !!data.is_vo_formed;
         document.getElementById('edit_focal_person_name').value = data.focal_person_name || '';
         document.getElementById('edit_focal_person_phone').value = data.focal_person_phone || '';
+        const editCountInput = document.getElementById('edit_members_count');
+        if (editCountInput) editCountInput.value = data.members_count ?? 0;
+
+        const container = document.getElementById('edit_members_container');
+        if (container) {
+            container.innerHTML = '';
+            (data.members || []).forEach(m => addOrgMemberRow('edit', m));
+        }
 
         el.classList.add('is-open');
     }

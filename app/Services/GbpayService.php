@@ -921,6 +921,156 @@ class GbpayService
     }
 
     /**
+     * Discard an existing unpaid challan (removing its records from GBPay tables `bills` & `gbpay_responses`,
+     * archiving a full snapshot in `access_audit_logs` & `application_status_logs`), then generate a new
+     * challan with a fresh 20-digit PSID, new GBPay records, and stored PDF.
+     */
+    public function discardAndRegenerateChallan(
+        Application $application,
+        ?int $actorUserId = null,
+        ?string $reason = null
+    ): array {
+        return DB::transaction(function () use ($application, $actorUserId, $reason) {
+            $lockedApp = Application::where('id', $application->id)
+                ->with(['items', 'bills', 'scheme.challanTemplate', 'district', 'applicant'])
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedApp->isRejected()) {
+                throw new \RuntimeException('Cannot regenerate a challan for a rejected application.');
+            }
+
+            if ($lockedApp->isChallanPaid() || $lockedApp->bills()->where('status', 'paid')->exists()) {
+                throw new \RuntimeException('Cannot discard or regenerate a challan that has already been paid.');
+            }
+
+            $breakdown = $lockedApp->getChallanBreakdown();
+            $template = $breakdown['template'];
+            $effectivePayable = (int) ceil((float) ($breakdown['final_bill'] ?? 0));
+
+            if (! $lockedApp->scheme?->requires_challan || $effectivePayable <= 0) {
+                throw new \RuntimeException('Cannot generate a challan because payable amount is Rs. 0 or scheme does not require a challan.');
+            }
+
+            // 1. Snapshot existing challan & GBPay records for immutable audit log
+            $oldBills = $lockedApp->bills()->where('status', '!=', 'paid')->get();
+            $discardedBillsSnapshot = $oldBills->map(fn (Bill $b) => [
+                'bill_id' => $b->bill_id,
+                'psid' => $b->psid,
+                'voucher_serial' => $b->voucher_serial,
+                'bill_amount' => $b->bill_amount,
+                'status' => $b->status,
+                'due_date' => optional($b->due_date)->toDateString(),
+                'challan_data' => $b->challan_data,
+            ])->values()->all();
+
+            $oldChallanNo = $lockedApp->challan_no;
+            $oldPsid = $lockedApp->psid;
+            $oldAmount = $lockedApp->challan_amount;
+            $oldPdfPath = $lockedApp->challan_file_path;
+
+            // 2. Remove discarded records from GBPay-related tables (gbpay_responses & bills)
+            $oldBillIds = $oldBills->pluck('bill_id')->filter()->values()->all();
+            $oldPsids = $oldBills->pluck('psid')->filter()->values()->all();
+            if ($oldPsid && ! in_array($oldPsid, $oldPsids, true)) {
+                $oldPsids[] = $oldPsid;
+            }
+
+            if (! empty($oldBillIds) || ! empty($oldPsids)) {
+                GbpayResponse::query()
+                    ->when(! empty($oldBillIds), fn ($q) => $q->whereIn('bill_id', $oldBillIds))
+                    ->when(! empty($oldPsids), function ($q) use ($oldBillIds, $oldPsids) {
+                        if (! empty($oldBillIds)) {
+                            $q->orWhereIn('psid', $oldPsids);
+                        } else {
+                            $q->whereIn('psid', $oldPsids);
+                        }
+                    })
+                    ->delete();
+            }
+
+            if (! empty($oldBillIds)) {
+                VoucherSerial::whereIn('bill_id', $oldBillIds)->update(['bill_id' => null]);
+                Bill::whereIn('bill_id', $oldBillIds)->delete();
+            }
+
+            if ($oldPdfPath && \Illuminate\Support\Facades\Storage::disk('public')->exists($oldPdfPath)) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($oldPdfPath);
+            }
+
+            // 3. Generate new challan number, fresh PSID, GBPay bill & response, and new PDF
+            $fromStage = $lockedApp->current_stage ?: $lockedApp->status;
+            $validityDays = (int) ($template->validity_days ?: 10);
+            $newChallanNo = $this->nextRevisedChallanNo($lockedApp);
+
+            $lockedApp->challan_no = $newChallanNo;
+            $lockedApp->challan_amount = $effectivePayable;
+            $lockedApp->challan_issued_at = now();
+            $lockedApp->challan_due_date = now()->addDays($validityDays)->toDateString();
+            $lockedApp->psid = null;
+            $lockedApp->challan_file_path = null;
+            $lockedApp->current_stage = Application::STAGE_CHALLAN_ISSUED;
+            $lockedApp->status = 'directorate_approved';
+            $lockedApp->stage_updated_at = now();
+            $lockedApp->lock_version = ($lockedApp->lock_version ?? 1) + 1;
+            $lockedApp->saveQuietly();
+
+            $newBill = $this->createOrUpdateBillForApplication($lockedApp, (float) $effectivePayable, true);
+
+            $challanPath = $this->storeChallanPdf(
+                $lockedApp->fresh(['scheme.department', 'scheme.challanTemplate', 'applicant', 'district', 'items']),
+                $newBill,
+                $breakdown
+            );
+            if ($challanPath) {
+                $lockedApp->challan_file_path = $challanPath;
+                $lockedApp->saveQuietly();
+            }
+
+            // 4. Record immutable audit trail in AccessAuditLog & ApplicationStatusLog
+            AccessAuditLog::log('challan_discarded_and_regenerated', Application::class, (string) $lockedApp->id, [
+                'application_no' => $lockedApp->application_no,
+                'reason' => $reason ?: 'Admin discarded existing challan and regenerated new challan',
+                'discarded' => [
+                    'challan_no' => $oldChallanNo,
+                    'psid' => $oldPsid,
+                    'challan_amount' => $oldAmount,
+                    'bills_removed_count' => count($discardedBillsSnapshot),
+                    'bills' => $discardedBillsSnapshot,
+                ],
+                'regenerated' => [
+                    'challan_no' => $newChallanNo,
+                    'psid' => $newBill->psid,
+                    'bill_id' => $newBill->bill_id,
+                    'voucher_serial' => $newBill->voucher_serial,
+                    'bill_amount' => $newBill->bill_amount,
+                    'due_date' => optional($newBill->due_date)->toDateString(),
+                    'challan_file_path' => $challanPath,
+                ],
+            ]);
+
+            ApplicationStatusLog::create([
+                'application_id' => $lockedApp->id,
+                'from_status' => $fromStage,
+                'to_status' => Application::STAGE_CHALLAN_ISSUED,
+                'user_id' => $actorUserId,
+                'note' => "Existing challan" . ($oldChallanNo ? " ({$oldChallanNo}, PSID: {$oldPsid})" : '') . " discarded & removed from GBPay tables. New Challan {$newChallanNo} generated (PSID: {$newBill->psid}, Amount: Rs. " . number_format($effectivePayable) . ")." . ($reason ? " Reason: {$reason}" : ''),
+            ]);
+
+            return [
+                'application' => $lockedApp,
+                'bill' => $newBill,
+                'old_challan_no' => $oldChallanNo,
+                'old_psid' => $oldPsid,
+                'new_challan_no' => $newChallanNo,
+                'new_psid' => $newBill->psid,
+                'amount' => $effectivePayable,
+                'challan_file_path' => $challanPath,
+            ];
+        });
+    }
+
+    /**
      * Generate a distinct revised challan number when regenerating an unpaid challan.
      */
     protected function nextRevisedChallanNo(Application $application): string

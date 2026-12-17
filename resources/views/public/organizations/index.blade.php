@@ -572,8 +572,8 @@
             </div>
 
             {{-- 1. KPI Summary Cards (2x2 on mobile, 4-across on desktop) --}}
-            <div class="row g-2 g-md-4 mb-4 mb-md-5">
-                <div class="col-6 col-lg-3">
+            <div class="row g-2 g-md-3 mb-4 mb-md-5 row-cols-2 row-cols-md-3 row-cols-xl-5">
+                <div class="col">
                     <div class="org-kpi-card">
                         <div class="d-flex align-items-center justify-content-between mb-2 mb-md-3">
                             <span class="text-muted fw-bold small text-uppercase">Total Villages</span>
@@ -587,7 +587,7 @@
                     </div>
                 </div>
 
-                <div class="col-6 col-lg-3">
+                <div class="col">
                     <div class="org-kpi-card">
                         <div class="d-flex align-items-center justify-content-between mb-2 mb-md-3">
                             <span class="text-muted fw-bold small text-uppercase">VOs Formed</span>
@@ -600,7 +600,7 @@
                     </div>
                 </div>
 
-                <div class="col-6 col-lg-3">
+                <div class="col">
                     <div class="org-kpi-card">
                         <div class="d-flex align-items-center justify-content-between mb-2 mb-md-3">
                             <span class="text-muted fw-bold small text-uppercase">No VOs Formed</span>
@@ -613,7 +613,20 @@
                     </div>
                 </div>
 
-                <div class="col-6 col-lg-3">
+                <div class="col">
+                    <div class="org-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between mb-2 mb-md-3">
+                            <span class="text-muted fw-bold small text-uppercase">Total Members</span>
+                            <span class="org-kpi-icon" style="background: #ccfbf1; color: #0f766e;">
+                                <i class="fa-solid fa-users"></i>
+                            </span>
+                        </div>
+                        <h2 class="fw-bold mb-1" style="color: #0f766e;">{{ number_format($totals['total_members'] ?? 0) }}</h2>
+                        <p class="small text-muted mb-0 d-none d-sm-block">Registered members across organizations</p>
+                    </div>
+                </div>
+
+                <div class="col">
                     <div class="org-kpi-card">
                         <div class="d-flex align-items-center justify-content-between mb-2 mb-md-3">
                             <span class="text-muted fw-bold small text-uppercase">VO Coverage</span>
@@ -764,6 +777,7 @@
                                 <th class="text-center">No. of Villages</th>
                                 <th class="text-center">No. Villages where VOs Formed</th>
                                 <th class="text-center">No. Villages where no VOs Formed</th>
+                                <th class="text-center">Total Members</th>
                                 <th style="width: 170px;">VO Coverage</th>
                                 <th class="text-end">Directory</th>
                             </tr>
@@ -797,6 +811,9 @@
                                             <span class="text-muted small">0</span>
                                         @endif
                                     </td>
+                                    <td class="text-center fw-bold" style="color: #0f766e;">
+                                        {{ number_format($row['members_count'] ?? 0) }}
+                                    </td>
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
                                             <div class="progress-thin flex-grow-1">
@@ -823,6 +840,7 @@
                                 <td class="text-center">{{ number_format($totals['total_villages']) }}</td>
                                 <td class="text-center">{{ number_format($totals['vos_formed']) }}</td>
                                 <td class="text-center">{{ number_format($totals['no_vos_formed']) }}</td>
+                                <td class="text-center" style="color: #0f766e;">{{ number_format($totals['total_members'] ?? 0) }}</td>
                                 <td>{{ $totals['coverage_pct'] }}% Overall</td>
                                 <td></td>
                             </tr>
@@ -1014,11 +1032,15 @@
                                 <th>UC / MC</th>
                                 <th>Name of Village</th>
                                 <th>Name of Existing Agri Cooperative / CBO / Farmer Organization / VO</th>
+                                <th class="text-center">Members</th>
                                 <th>Name &amp; Contact of Focal Person</th>
                             </tr>
                         </thead>
                         <tbody>
                             @forelse($organizations as $index => $org)
+                                @php
+                                    $pubMembersCount = $org->effectiveMembersCount();
+                                @endphp
                                 <tr>
                                     <td class="text-muted fw-semibold">{{ ($organizations->firstItem() ?? 1) + $index }}</td>
                                     <td>{{ $org->division_name ?: '—' }}</td>
@@ -1041,6 +1063,15 @@
                                             </span>
                                         @endif
                                     </td>
+                                    <td class="text-center">
+                                        @if($pubMembersCount > 0)
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                                <i class="fa-solid fa-users me-1"></i>{{ number_format($pubMembersCount) }} Member(s)
+                                            </span>
+                                        @else
+                                            <span class="text-muted small">0</span>
+                                        @endif
+                                    </td>
                                     <td>
                                         @if($org->focal_person_name || $org->focal_person_phone)
                                             <div class="fw-semibold text-dark">
@@ -1061,7 +1092,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="8" class="text-center py-5">
+                                    <td colspan="9" class="text-center py-5">
                                         <div class="text-muted">
                                             <i class="fa-solid fa-magnifying-glass fa-2x mb-2 d-block"></i>
                                             No Village / Farmer Committees records matched your filter criteria.

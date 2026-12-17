@@ -6,10 +6,10 @@
 Project Name       : alfgb (ALF Dashboard & Citizen Schemes Portal)
 Local Path         : c:\xampp\htdocs\alfgb
 Repository         : https://github.com/ibrar06hussain/alf_dashboard.git
-Total Prompts Logged: 206
+Total Prompts Logged: 208
 First Prompt Date  : 2026-09-29T17:20:33+05:00 (UTC: 2026-09-29T12:20:33Z)
-Latest Prompt Date : 2026-12-16T13:47:48+05:00 (UTC: 2026-12-16T08:47:48Z)
-File Last Updated  : 2026-12-16 13:47:48 (PKT)
+Latest Prompt Date : 2026-12-17T17:46:39+05:00 (UTC: 2026-12-17T12:46:39Z)
+File Last Updated  : 2026-12-17 17:46:39 (PKT)
 
 NOTE FOR FUTURE PROMPTS:
 This file records every prompt sent by the user in this project.
@@ -2340,6 +2340,24 @@ Date & Time (UTC)   : 2026-12-16T08:47:48Z
 Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
 --------------------------------------------------------------------------------
 check if an application is rejected by the deputy director if the quota reserved will be removed from the calculations , also show the applications seperately which are rejected,, also highlight applications whose challan upload deadlines passes so that deputy director can easily refuse that application /grill-me 
+
+--------------------------------------------------------------------------------
+PROMPT #207
+Date & Time (Local) : 2026-12-16T23:57:56+05:00
+Date & Time (UTC)   : 2026-12-16T18:57:56Z
+Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
+--------------------------------------------------------------------------------
+Give dd role access to create organizations data or upload data using excel sheet, show them a sample sheet to fill data, 
+In the organizations table for each organization there might be multiple members , in the organizations public view page show the count of no of members where necessary
+/grill-me 
+
+--------------------------------------------------------------------------------
+PROMPT #208
+Date & Time (Local) : 2026-12-17T17:46:39+05:00
+Date & Time (UTC)   : 2026-12-17T12:46:39Z
+Session ID          : 89bcb3b8-ba53-4030-ae95-1721c2f75e32
+--------------------------------------------------------------------------------
+For admin when it views an application all him to regenearate a new challan and discard existing challan. when a challan is discarded remove its record from gbpay related tables and keep the changes in audit table. When new challan is generated get a new psid and feed its data in gbpay related tables and generate the new challan in pdf ,/grill-me 
 
 ================================================================================
                          END OF CURRENT PROMPTS LOG                             

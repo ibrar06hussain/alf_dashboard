@@ -1186,7 +1186,7 @@
                                     <i class="fa-solid fa-receipt me-1"></i> View Payment Receipt
                                 </a>
                             @endif
-                            @if(auth()->user()?->hasRole('Super Admin') && $activeBill?->status !== 'paid' && !$application->isRejected())
+                            @if(auth()->user()?->hasRole('Super Admin') && $activeBill?->status !== 'paid' && !$application->isChallanPaid() && !$application->isRejected())
                                 <form method="POST" action="{{ route('admin.applications.generate-gbpay-bill', $application) }}"
                                     class="d-inline">
                                     @csrf
@@ -1195,8 +1195,51 @@
                                         {{ $psidDisplay ? 'Sync GBPay Bill' : 'Generate GBPay PSID' }}
                                     </button>
                                 </form>
+
+                                <button type="button" class="btn btn-sm btn-warning fw-semibold" data-bs-toggle="modal" data-bs-target="#regenerateChallanModal">
+                                    <i class="fa-solid fa-arrows-rotate me-1"></i>
+                                    Discard &amp; Regenerate Challan
+                                </button>
                             @endif
                         </div>
+
+                        @if(session('regenerated_challan_url'))
+                            <div class="alert alert-success py-2 px-3 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <span><i class="fa-solid fa-file-pdf me-1"></i> New Challan PDF is ready.</span>
+                                <a href="{{ session('regenerated_challan_url') }}" target="_blank" class="btn btn-xs btn-success fw-bold py-1 px-2">
+                                    <i class="fa-solid fa-download me-1"></i> Download New Challan PDF
+                                </a>
+                            </div>
+                        @endif
+
+                        @if(auth()->user()?->hasRole('Super Admin') && $activeBill?->status !== 'paid' && !$application->isChallanPaid() && !$application->isRejected())
+                            <div class="modal fade" id="regenerateChallanModal" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog">
+                                    <form method="POST" action="{{ route('admin.applications.regenerate-challan', $application) }}" class="modal-content">
+                                        @csrf
+                                        <div class="modal-header bg-warning text-dark">
+                                            <h6 class="modal-title fw-bold">
+                                                <i class="fa-solid fa-arrows-rotate me-1"></i> Discard Existing Challan &amp; Regenerate New Challan
+                                            </h6>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <div class="alert alert-warning small mb-3">
+                                                This will <strong>permanently remove</strong> the existing unpaid challan/PSID records from GBPay tables (<code>bills</code> &amp; <code>gbpay_responses</code>), archive a full snapshot in the Audit Log, allocate a <strong>new 20-digit PSID</strong>, and generate a new Challan PDF.
+                                            </div>
+                                            <label class="form-label small fw-bold">Reason (Optional)</label>
+                                            <textarea name="reason" rows="2" class="form-control form-control-sm" placeholder="e.g. Reissuing fresh challan and PSID for applicant..."></textarea>
+                                        </div>
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                            <button type="submit" class="btn btn-sm btn-warning fw-bold">
+                                                Confirm Discard &amp; Regenerate
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        @endif
 
                         {{-- Accounts Officer Verification Action --}}
                         @if(auth()->user()->can('verifyPayment', $application) && $application->current_stage === \App\Models\Application::STAGE_PAYMENT_PROOF_SUBMITTED)

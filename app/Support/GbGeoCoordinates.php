@@ -528,12 +528,14 @@ class GbGeoCoordinates
         $vosFormed = $filteredRecords->where('is_vo_formed', true)->count();
         $noVosFormed = $totalVillages - $vosFormed;
         $coveragePct = $totalVillages > 0 ? round(($vosFormed / $totalVillages) * 100, 1) : 0;
+        $totalMembers = (int) $filteredRecords->sum(fn ($r) => (int) ($r->members_count ?? 0));
 
         $totals = [
             'total_villages' => $totalVillages,
             'vos_formed' => $vosFormed,
             'no_vos_formed' => $noVosFormed,
             'coverage_pct' => $coveragePct,
+            'total_members' => $totalMembers,
             'unfiltered_total' => $allRecords->count(),
             'district_totals_unfiltered' => $districtTotalMap,
         ];
@@ -554,6 +556,7 @@ class GbGeoCoordinates
             $vTotal = $group->count();
             $vFormed = $group->where('is_vo_formed', true)->count();
             $vNotFormed = $vTotal - $vFormed;
+            $vMembers = (int) $group->sum(fn ($r) => (int) ($r->members_count ?? 0));
             $pct = $vTotal > 0 ? round(($vFormed / $vTotal) * 100, 1) : 0;
 
             $summaryRows[] = [
@@ -564,6 +567,7 @@ class GbGeoCoordinates
                 'total_villages' => $vTotal,
                 'vos_formed' => $vFormed,
                 'no_vos_formed' => $vNotFormed,
+                'members_count' => $vMembers,
                 'coverage_pct' => $pct,
             ];
         }

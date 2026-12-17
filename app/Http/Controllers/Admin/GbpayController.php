@@ -301,6 +301,34 @@ class GbpayController extends Controller
     }
 
     /**
+     * Discard existing unpaid challan (removing its GBPay records & logging audit snapshot)
+     * and regenerate a brand new challan, PSID, GBPay bill, and PDF.
+     */
+    public function regenerateChallan(
+        Request $request,
+        Application $application,
+        GbpayService $gbpayService
+    ): RedirectResponse {
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        try {
+            $result = $gbpayService->discardAndRegenerateChallan(
+                $application,
+                auth()->id(),
+                $data['reason'] ?? null
+            );
+
+            return back()
+                ->with('success', "Existing challan discarded & removed from GBPay tables. New Challan #{$result['new_challan_no']} generated with PSID: {$result['new_psid']} (Amount: Rs. " . number_format((int) $result['amount']) . ').')
+                ->with('regenerated_challan_url', route('applications.challan.download', $application->application_no));
+        } catch (\Throwable $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
      * Display the interactive GBPay API Testing & Sandbox Console.
      */
     public function testConsole(Request $request): View

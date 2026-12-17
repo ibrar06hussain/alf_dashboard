@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class FarmerOrganization extends Model
 {
@@ -36,6 +37,7 @@ class FarmerOrganization extends Model
         'focal_person_name',
         'focal_person_phone',
         'focal_person_raw',
+        'members_count',
         'is_active',
         'created_by',
         'updated_by',
@@ -44,11 +46,23 @@ class FarmerOrganization extends Model
     protected $casts = [
         'is_vo_formed' => 'boolean',
         'is_active' => 'boolean',
+        'members_count' => 'integer',
     ];
 
     public function district(): BelongsTo
     {
         return $this->belongsTo(District::class);
+    }
+
+    public function members(): HasMany
+    {
+        return $this->hasMany(FarmerOrganizationMember::class, 'farmer_organization_id')->orderBy('id');
+    }
+
+    public function effectiveMembersCount(): int
+    {
+        $relationCount = $this->members_count_relation ?? ($this->relationLoaded('members') ? $this->members->count() : 0);
+        return max((int) ($this->members_count ?? 0), (int) $relationCount);
     }
 
     public function creator(): BelongsTo

@@ -144,6 +144,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('applications/{application}/correction-request', [ApplicationReviewController::class, 'requestCorrection'])->name('applications.correction-request');
         Route::post('applications/{application}/verify-payment', [ApplicationReviewController::class, 'verifyPayment'])->name('applications.verify-payment');
         Route::post('applications/{application}/generate-gbpay-bill', [GbpayController::class, 'generateApplicationBill'])->middleware('role:Super Admin')->name('applications.generate-gbpay-bill');
+        Route::post('applications/{application}/regenerate-challan', [GbpayController::class, 'regenerateChallan'])->middleware('role:Super Admin')->name('applications.regenerate-challan');
         Route::post('applications/{application}/allocate-stock', [ApplicationReviewController::class, 'allocateStock'])->name('applications.allocate-stock');
         Route::post('applications/{application}/reactivate', [ApplicationReviewController::class, 'reactivateDormant'])->name('applications.reactivate');
         Route::post('applications/{application}/assign-dd', [ApplicationReviewController::class, 'assignDeputyDirector'])->name('applications.assign-dd');
@@ -153,6 +154,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         Route::get('interests', [SchemeInterestController::class, 'index'])->name('interests.index');
         Route::get('organizations', [FarmerOrganizationController::class, 'index'])->name('organizations.index');
+
+        // Farmer / Village Organizations CRUD & Excel Import (Super Admin, Deputy Directors, District Officers)
+        Route::middleware('role_or_permission:Super Admin|District Deputy Director|District Officer|pages.organizations')->group(function () {
+            Route::get('organizations/sample-sheet', [FarmerOrganizationController::class, 'downloadSampleSheet'])->name('organizations.sample-sheet');
+            Route::post('organizations/import', [FarmerOrganizationController::class, 'importExcel'])->name('organizations.import');
+            Route::post('organizations', [FarmerOrganizationController::class, 'store'])->name('organizations.store');
+            Route::put('organizations/{organization}', [FarmerOrganizationController::class, 'update'])->name('organizations.update');
+            Route::delete('organizations/{organization}', [FarmerOrganizationController::class, 'destroy'])->name('organizations.destroy');
+        });
 
         // Dedicated Scheme MIS: Distribution of Wheat Seed (Cost Sharing 50:50)
         Route::middleware('role_or_permission:Super Admin|Secretary|Director Agriculture|District Officer|District Deputy Director|Division Director|Field Officer|Accounts Officer|Distribution Officer|pages.wheat_mis')->group(function () {
@@ -270,13 +280,6 @@ Route::prefix('admin')->name('admin.')->group(function () {
                 Route::post('union-councils', [DistrictController::class, 'storeUnionCouncilGeneral'])->name('union-councils.store');
                 Route::put('union-councils/{unionCouncil}', [DistrictController::class, 'updateUnionCouncil'])->name('union-councils.update');
                 Route::delete('union-councils/{unionCouncil}', [DistrictController::class, 'destroyUnionCouncil'])->name('union-councils.destroy');
-            });
-
-            // Farmer / Village Organizations CRUD
-            Route::middleware('role_or_permission:Super Admin|pages.organizations')->group(function () {
-                Route::post('organizations', [FarmerOrganizationController::class, 'store'])->name('organizations.store');
-                Route::put('organizations/{organization}', [FarmerOrganizationController::class, 'update'])->name('organizations.update');
-                Route::delete('organizations/{organization}', [FarmerOrganizationController::class, 'destroy'])->name('organizations.destroy');
             });
 
             Route::middleware('role_or_permission:Super Admin|pages.cms')->group(function () {
